@@ -8,7 +8,9 @@
   "scripts": {
     "start": "node tools/server.js",
     "build": "node tools/build.js",
-    "test": "node --test"
+    "test": "node --test",
+    "lint": "eslint .",
+    "start": "node tools/server.js"
   },
   "keywords": [],
   "author": "",
@@ -23,5 +25,10 @@
   "files": [
     "tools/",
     "README.md"
-  ]
+  ],
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0"
+  }
 }

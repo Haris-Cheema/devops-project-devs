@@ -25,7 +25,8 @@ build: $(OUTPUTS)
 
 check: ## check markdown source files exist
 	@test -n "$(SOURCES)" || (echo "No .md files found in $(SRC_DIR)"; exit 1)
-
+lint: node_modules ## static analysis: seconds, so it runs first
+	npm run --silent lint
 test: build ## run the test suite against what was built
 	@npm test --silent
 
@@ -36,7 +37,11 @@ serve: build
 	## run the site as a service (settings from the environment)
 	node tools/server.js
 
+
+serve: build ## run the site as a service (settings from the environment)
+	node tools/server.js
+
 clean: ## remove all generated files
 	rm -rf $(OUT_DIR) *.tgz
 
-ci: clean deps check test package ## the build server entry point
+ci: clean deps check lint test package ## the build server entry point
