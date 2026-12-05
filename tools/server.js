@@ -79,7 +79,10 @@ function start(config) {
 
 function shutdown(server, signal) {
   log({ msg: 'shutting down', signal });
-  server.close(() => log({ msg: 'stopped' }));
+  server.close(() => {
+    log({ msg: 'stopped' });
+    process.exit(0);
+  });
 }
 
 module.exports = { createServer, start, shutdown };
