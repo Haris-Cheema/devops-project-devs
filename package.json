@@ -1,11 +1,12 @@
 {
   "name": "devops-pipeline",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "main": "tools/build.js",
   "directories": {
     "test": "test"
   },
   "scripts": {
+    "start": "node tools/server.js",
     "build": "node tools/build.js",
     "test": "node --test"
   },
