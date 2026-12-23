@@ -1,62 +1,20 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { loadConfig } = require("../tools/config");
 
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const { loadConfig } = require('../tools/config');
-
-describe('loadConfig', () => {
-  it('uses defaults when environment variables are unset', () => {
-    assert.deepEqual(loadConfig({}), {
-      port: 3000,
-      siteDir: 'out',
-      appEnv: 'development',
-    });
+describe("loadConfig", () => {
+  it("uses defaults when environment variables are unset", () => {
+    assert.deepEqual(loadConfig({}), { port: 3000, siteDir: "out", appEnv: "development", dbUrl: null });
   });
-
-  it('reads PORT, SITE_DIR, and APP_ENV from the environment', () => {
+  it("reads PORT, SITE_DIR, APP_ENV, and DB_URL from the environment", () => {
     assert.deepEqual(
-      loadConfig({
-        PORT: '8080',
-        SITE_DIR: 'custom-out',
-        APP_ENV: 'staging',
-      }),
-      {
-        port: 8080,
-        siteDir: 'custom-out',
-        appEnv: 'staging',
-      }
+      loadConfig({ PORT: "8080", SITE_DIR: "custom-out", APP_ENV: "staging", DB_URL: "postgres://u:p@db:5432/site" }),
+      { port: 8080, siteDir: "custom-out", appEnv: "staging", dbUrl: "postgres://u:p@db:5432/site" }
     );
   });
-
-  it('supports other environment overrides', () => {
-    assert.deepEqual(
-      loadConfig({
-        PORT: '8080',
-        SITE_DIR: 'public',
-        APP_ENV: 'qa',
-      }),
-      {
-        port: 8080,
-        siteDir: 'public',
-        appEnv: 'qa',
-      }
-    );
-  });
-
-  it('throws on an invalid PORT', () => {
-    assert.throws(
-      () => loadConfig({ PORT: 'eighty' }),
-      /PORT must be a whole number/
-    );
-
-    assert.throws(
-      () => loadConfig({ PORT: '70000' }),
-      /PORT must be a whole number/
-    );
-
-    assert.throws(
-      () => loadConfig({ PORT: '-1' }),
-      /PORT must be a whole number/
-    );
+  it("throws on an invalid PORT", () => {
+    for (const bad of ["eighty", "70000", "-1"]) {
+      assert.throws(() => loadConfig({ PORT: bad }), /PORT must be a whole number/);
+    }
   });
 });
-

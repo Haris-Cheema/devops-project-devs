@@ -1,274 +1,88 @@
-
-// tools/server.js — serves built pages over HTTP the twelve-factor way.
-// III: config from env | VII: port binding | VI: stateless requests
-// IX: fast start, clean stop | XI: structured JSON logs on stdous
 // tools/server.js
-
-
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-
-const { loadConfig } = require('./config');
-const { version } = require('../package.json');
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { loadConfig } = require("./config");
+const { visitCounter } = require("./db");
+const { version } = require("../package.json");
 
 function log(fields) {
-  console.log(JSON.stringify({ time: new Date().toISOString(), ...fields }));
+  console.log(JSON.stringify(Object.assign({ time: new Date().toISOString() }, fields)));
 }
-
-function createServer(config) {
-  return http.createServer((req, res) => {
+function sendJson(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+function sendHtml(res, body) {
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(body);
+}
+function createServer(config, counter) {
+  return http.createServer(function (req, res) {
     const started = Date.now();
-    res.on('finish', () => {
-      log({
-        method: req.method,
-        path: req.url,
-        status: res.statusCode,
-        ms: Date.now() - started,
-      });
+    res.on("finish", function () {
+      log({ method: req.method, path: req.url, status: res.statusCode, ms: Date.now() - started });
     });
-
-    const { pathname } = new URL(req.url, 'http://localhost');
-
-    if (pathname === '/health') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok', version, env: config.appEnv }));
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    if (pathname === "/health") {
+      sendJson(res, 200, { status: "ok", version: version, env: config.appEnv });
       return;
     }
-
-    if (pathname === '/') {
-      fs.readdir(config.siteDir, (err, names) => {
-        if (err) {
-          res.writeHead(404, { 'content-type': 'text/plain' });
-          res.end('not found\n');
-          return;
-        }
-        const pages = names.filter((n) => n.endsWith('.html'));
-        const links = pages.map((p) => `<p><a href="/${p}">${p}</a></p>`);
-        sendHtml(res, links.join('\n'));
+    if (pathname === "/visits") {
+      if (!counter) return sendJson(res, 503, { error: "no database configured" });
+      counter.hit().then(
+        function (visits) { sendJson(res, 200, { visits: visits, served_by: os.hostname() }); },
+        function (err) { log({ msg: "database error", error: err.message }); sendJson(res, 500, { error: "database unavailable" }); }
+      );
+      return;
+    }
+    if (pathname === "/") {
+      fs.readdir(config.siteDir, function (err, names) {
+        if (err) { res.writeHead(404, { "content-type": "text/plain" }); res.end("not found\n"); return; }
+        const pages = (names || []).filter(function (n) { return n.endsWith(".html"); });
+        const links = pages.map(function (p) { return "<p><a href=\"/" + p + "\">" + p + "</a></p>"; });
+        sendHtml(res, links.join("\n"));
       });
       return;
     }
-
     const name = path.basename(pathname);
-    fs.readFile(path.join(config.siteDir, name), (err, body) => {
-      if (err || !name.endsWith('.html')) {
-        res.writeHead(404, { 'content-type': 'text/plain' });
-        res.end('not found\n');
-        return;
-      }
+    fs.readFile(path.join(config.siteDir, name), function (err, body) {
+      if (err || !name.endsWith(".html")) { res.writeHead(404, { "content-type": "text/plain" }); res.end("not found\n"); return; }
       sendHtml(res, body);
     });
   });
 }
-
-function sendHtml(res, body) {
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  res.end(body);
+function start(config, counter) {
+  const server = createServer(config, counter);
+  server.listen(config.port, function () {
+    log({ msg: "listening", port: server.address().port, env: config.appEnv, startup_ms: Math.round(process.uptime() * 1000) });
+  });
+  return server;
 }
-
-function start(config) {
-  const server = createServer(config);
-  server.listen(config.port, () => {
-
-const { loadConfig } = require('./config');
-const { version } = require('../package.json');
-
-// Structured JSON logging.
-function log(fields) {
-  console.log(
-    JSON.stringify({
-      time: new Date().toISOString(),
-      ...fields
-    })
+function shutdown(server, signal, counter) {
+  log({ msg: "shutting down", signal: signal });
+  server.close(function () { log({ msg: "stopped" }); if (counter) counter.end(); });
+}
+module.exports = { createServer: createServer, start: start, shutdown: shutdown };
+if (require.main === module) {
+  let config;
+  try { config = loadConfig(); } catch (err) { console.error(err.message); process.exit(1); }
+  let counter = null;
+  if (config.dbUrl) {
+    const { Pool } = require("pg");
+    counter = visitCounter(new Pool({ connectionString: config.dbUrl }));
+  }
+  Promise.resolve(counter && counter.init()).then(
+    function () {
+      const server = start(config, counter);
+      process.on("SIGTERM", function () { shutdown(server, "SIGTERM", counter); });
+      process.on("SIGINT", function () { shutdown(server, "SIGINT", counter); });
+    },
+    function (err) {
+      const why = err.errors ? err.errors.map(function (e) { return e.message; }).join(", ") : err.message;
+      console.error("cannot reach the database: " + why);
+      process.exit(1);
+    }
   );
-}
-
-// Create HTTP server.
-function createServer(config) {
-
-  return http.createServer((req, res) => {
-
-    const started = Date.now();
-
-    // Log each completed request.
-    res.on('finish', () => log({
-      method: req.method,
-      path: req.url,
-      status: res.statusCode,
-      ms: Date.now() - started
-    }));
-
-    const { pathname } = new URL(
-      req.url,
-      'http://localhost'
-    );
-
-    // Health endpoint.
-    if (pathname === '/health') {
-
-      res.writeHead(200, {
-        'content-type': 'application/json'
-      });
-
-      res.end(JSON.stringify({
-        status: 'ok',
-        version,
-        env: config.appEnv
-      }));
-
-      return;
-    }
-
-    // Home page.
-    if (pathname === '/') {
-
-      fs.readdir(config.siteDir, (err, names) => {
-
-        const pages = (names || [])
-          .filter((n) => n.endsWith('.html'));
-
-        const links = pages.map(
-          (p) => `<p><a href="/${p}">${p}</a></p>`
-        );
-
-        sendHtml(res, links.join('\n'));
-      });
-
-      return;
-    }
-
-    // Keep only the filename.
-    const name = path.basename(pathname);
-
-    // Read requested HTML file.
-    fs.readFile(
-      path.join(config.siteDir, name),
-      (err, body) => {
-
-        if (err || !name.endsWith('.html')) {
-
-          res.writeHead(404, {
-            'content-type': 'text/plain'
-          });
-
-          res.end('not found\n');
-
-          return;
-        }
-
-        sendHtml(res, body);
-      }
-    );
-
-  });
-}
-
-// Send HTML response.
-function sendHtml(res, body) {
-
-  res.writeHead(200, {
-    'content-type': 'text/html; charset=utf-8'
-  });
-
-  res.end(body);
-}
-
-// Start the server.
-function start(config) {
-
-  const server = createServer(config);
-
-  server.listen(config.port, () => {
-
-
-    log({
-      msg: 'listening',
-      port: server.address().port,
-      env: config.appEnv,
-
-      startup_ms: Math.round(process.uptime() * 1000),
-    });
-  });
-  return server;
-}
-
-function shutdown(server, signal) {
-  log({ msg: 'shutting down', signal });
-  server.close(() => {
-    log({ msg: 'stopped' });
-    process.exit(0);
-  });
-}
-
-module.exports = { createServer, start, shutdown };
-
-if (require.main === module) {
-  let config;
-  try {
-    config = loadConfig();
-  } catch (err) {
-    console.error(err.message);
-    process.exit(1);
-  }
-  const server = start(config);
-  process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
-  process.on('SIGINT', () => shutdown(server, 'SIGINT'));
-      startup_ms: Math.round(
-        process.uptime() * 1000
-      )
-    });
-
-  });
-
-  return server;
-}
-
-// Graceful shutdown.
-function shutdown(server, signal) {
-
-  log({
-    msg: 'shutting down',
-    signal
-  });
-
-  server.close(() => {
-    log({
-      msg: 'stopped'
-    });
-  });
-}
-
-module.exports = {
-  createServer,
-  start,
-  shutdown
-};
-
-// Run only when this file is executed directly.
-if (require.main === module) {
-
-  let config;
-
-  try {
-
-    config = loadConfig();
-
-  } catch (err) {
-
-    console.error(err.message);
-
-    process.exit(1);
-  }
-
-  const server = start(config);
-
-  process.on('SIGTERM', () => {
-    shutdown(server, 'SIGTERM');
-  });
-
-  process.on('SIGINT', () => {
-    shutdown(server, 'SIGINT');
-  });
-
 }
