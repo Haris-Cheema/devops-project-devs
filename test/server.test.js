@@ -115,3 +115,33 @@ describe('HTTP server', () => {
   });
 });
 
+describe('/visits endpoint', () => {
+  it('returns 503 without a database', async () => {
+    const s = start({ port: 0, siteDir: os.tmpdir(), appEnv: 'test' }, null);
+    await once(s, 'listening');
+    const res = await fetch(`http://localhost:${s.address().port}/visits`);
+    assert.strictEqual(res.status, 503);
+    shutdown(s, 'test');
+    await once(s, 'close');
+  });
+  it('returns the count from the counter', async () => {
+    const counter = { hit: async () => 5 };
+    const s = start({ port: 0, siteDir: os.tmpdir(), appEnv: 'test' }, counter);
+    await once(s, 'listening');
+    const res = await fetch(`http://localhost:${s.address().port}/visits`);
+    const body = await res.json();
+    assert.strictEqual(body.visits, 5);
+    assert.strictEqual(body.served_by, os.hostname());
+    shutdown(s, 'test');
+    await once(s, 'close');
+  });
+  it('returns 500 on a database error without crashing', async () => {
+    const counter = { hit: async () => { throw new Error('gone'); } };
+    const s = start({ port: 0, siteDir: os.tmpdir(), appEnv: 'test' }, counter);
+    await once(s, 'listening');
+    const res = await fetch(`http://localhost:${s.address().port}/visits`);
+    assert.strictEqual(res.status, 500);
+    shutdown(s, 'test');
+    await once(s, 'close');
+  });
+});
