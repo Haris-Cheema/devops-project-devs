@@ -5,4 +5,5 @@ coverage
 .git
 .github
 
-.env
+.env*
+!.env.example
