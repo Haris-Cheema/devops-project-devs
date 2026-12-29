@@ -14,6 +14,10 @@ function sendJson(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 }
+// The banner is text from the environment, so "<" must not become a tag.
+function escapeHtml(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
 function sendHtml(res, body) {
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(body);
@@ -42,7 +46,8 @@ function createServer(config, counter) {
         if (err) { res.writeHead(404, { "content-type": "text/plain" }); res.end("not found\n"); return; }
         const pages = (names || []).filter(function (n) { return n.endsWith(".html"); });
         const links = pages.map(function (p) { return "<p><a href=\"/" + p + "\">" + p + "</a></p>"; });
-        sendHtml(res, links.join("\n"));
+        const banner = config.banner ? `<p><strong>${escapeHtml(config.banner)}</strong></p>\n` : "";
+sendHtml(res, banner + links.join("\n"));
       });
       return;
     }
